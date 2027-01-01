@@ -1,30 +1,32 @@
-# AWS Python Scripts
+# Aws_python_scripts
 
-Two small Python scripts that use Boto3 to work with Amazon S3. The files do not have a `.py` extension, but they can be run directly with Python.
-
-## Setup
+Two boto3 scripts from when I was learning the AWS SDK in early 2024. Neither has a `.py` extension, so run them as `python3 S3`.
 
 ```bash
-python3 -m pip install boto3
+python3 -m pip install -r requirements.txt
 ```
 
-Do not store AWS credentials in this repository.
+Credentials come from the usual places (`aws configure`, environment variables, instance role). Don't put keys in the files.
 
-## `S3`: create a private bucket
+## S3
+
+Creates one private bucket in `us-west-1`.
 
 ```bash
 python3 S3
 ```
 
-This script creates a private S3 bucket in `us-west-1` using the default Boto3 credential chain. Configure credentials beforehand, for example with `aws configure` or AWS environment variables.
+The bucket name is `yourName` plus today's date as `monthdayyear`, for example `yourName1222024`. Edit `bucketName` before running it, because S3 bucket names have to be lowercase and `yourName` isn't.
 
-The generated bucket name starts with `yourName` followed by the current date. S3 bucket names must be lowercase, so change the bucket-name prefix before running the script.
+## movefile
 
-## `movefile`: move objects
+Meant to move objects from one prefix to another inside the same bucket: copy each object, then delete the original.
 
-This script is incomplete and should not be run until it is corrected:
+It doesn't work as committed. `bucketName`, `directoryName` and `destinationDirectory` are empty, and it builds its own client from `awsAccessKeyId` / `awsSecretAccessKey` instead of the default credential chain. I added `destinationDirectory = ""` so it at least gets past the `NameError`, but it still won't do anything useful until those values are filled in.
 
-- `awsAccessKeyId`, `awsSecretAccessKey`, `bucketName`, and `directoryName` are empty.
-- It refers to `destinationDirectory`, which is not defined.
+If you do get it running, remember it deletes the source objects after copying them.
 
-Once configured, it lists objects under the source prefix, copies each object to the destination prefix in the same bucket, and deletes the source object. **This script cannot undo deletion of the source object.** Use the default AWS credential chain rather than adding credentials to the file.
+## TODO
+
+- Take the bucket name and region for `S3` from the command line instead of hardcoding them.
+- Make `movefile` read its settings from arguments or environment variables, and add a dry-run flag before it deletes anything.
