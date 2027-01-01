@@ -11,15 +11,20 @@ s3 = boto3.resource(
 myBucket = s3.Bucket(bucketName)
 
 
+def move_objects(bucket, source_prefix, destination_prefix):
+    """Copy every object under source_prefix to destination_prefix, then delete the original."""
+    for objectSummary in bucket.objects.filter(Prefix=source_prefix):
+        s3FilePath = objectSummary.key
+        sourceFilename = (s3FilePath).split("/")[-1]
+        copySource = {"Bucket": bucket.name, "Key": s3FilePath}
+        targetFilename = f"{destination_prefix}/{sourceFilename}"
+        bucket.meta.client.copy(copySource, bucket.name, targetFilename)
+        bucket.Object(s3FilePath).delete()
+
+
 def moveFile():
     try:
-        for objectSummary in myBucket.objects.filter(Prefix=directoryName):
-            s3FilePath = objectSummary.key
-            sourceFilename = (s3FilePath).split("/")[-1]
-            copySource = {"Bucket": bucketName, "Key": s3FilePath}
-            targetFilename = f"{destinationDirectory}/{sourceFilename}"
-            s3.meta.client.copy(copySource, bucketName, targetFilename)
-            s3.Object(bucketName, s3FilePath).delete()
+        move_objects(myBucket, directoryName, destinationDirectory)
     except Exception as err:
         print(err)
 

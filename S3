@@ -20,9 +20,13 @@ class s3Bucket:
             print("S3 bucket creation Successful!")
 
 
+def bucket_name_for(date):
+    current_time = "{}{}{}".format(date.month, date.day, date.year)
+    return "yourName{}".format(current_time)
+
+
 if __name__ == "__main__":
     date = datetime.datetime.now()
-    current_time = "{}{}{}".format(date.month, date.day, date.year)
-    bucketName = "yourName{}".format(current_time)
+    bucketName = bucket_name_for(date)
     obj = s3Bucket(bucketName)
     obj.createS3Bucket()
