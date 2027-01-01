@@ -26,6 +26,15 @@ It doesn't work as committed. `bucketName`, `directoryName` and `destinationDire
 
 If you do get it running, remember it deletes the source objects after copying them.
 
+## Tests
+
+```bash
+python3 -m pip install pytest moto
+python3 -m pytest -q
+```
+
+The tests use [moto](https://github.com/getmoto/moto) to fake S3, so they don't need AWS credentials. They cover creating the bucket, the generated bucket name, and `movefile` copying objects to the new prefix and deleting the originals. For the tests I moved the copy/delete loop in `movefile` into `move_objects()` and the bucket name in `S3` into `bucket_name_for()`. Running either script from the command line behaves the same as before.
+
 ## TODO
 
 - Take the bucket name and region for `S3` from the command line instead of hardcoding them.
