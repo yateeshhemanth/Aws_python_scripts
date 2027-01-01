@@ -20,11 +20,24 @@ The bucket name is `yourName` plus today's date as `monthdayyear`, for example `
 
 ## movefile
 
-Meant to move objects from one prefix to another inside the same bucket: copy each object, then delete the original.
+Moves objects from one prefix to another directory inside the same bucket: copy each object, then delete the original. It uses the default boto3 credentials. Try a dry run first, since it deletes the source objects.
 
-It doesn't work as committed. `bucketName`, `directoryName` and `destinationDirectory` are empty, and it builds its own client from `awsAccessKeyId` / `awsSecretAccessKey` instead of the default credential chain. I added `destinationDirectory = ""` so it at least gets past the `NameError`, but it still won't do anything useful until those values are filled in.
+```bash
+python3 movefile --bucket my-bucket --source-prefix inbox/ --destination archive --dry-run
+python3 movefile --bucket my-bucket --source-prefix inbox/ --destination archive
+```
 
-If you do get it running, remember it deletes the source objects after copying them.
+Each argument falls back to an environment variable if you leave it out. Arguments on the command line win if both are set.
+
+| Argument | Environment variable |
+| --- | --- |
+| `--bucket` | `S3_BUCKET` |
+| `--source-prefix` | `S3_SOURCE_PREFIX` |
+| `--destination` | `S3_DESTINATION_DIR` |
+
+The script checks all three before contacting S3. The source prefix can't be empty (that would match the whole bucket), and the source and destination can't overlap. Include the trailing slash in `inbox/` if you mean that folder; `inbox` also matches keys like `inbox-old/a.txt`.
+
+It still flattens subfolders, so `inbox/a.txt` and `inbox/sub/a.txt` would both go to `archive/a.txt`. Before moving anything it now checks for duplicate filenames and existing objects at the destination, and stops without changing anything if it finds either. Empty folder objects that the S3 console creates are left where they are.
 
 ## Tests
 
@@ -33,9 +46,8 @@ python3 -m pip install pytest moto
 python3 -m pytest -q
 ```
 
-The tests use [moto](https://github.com/getmoto/moto) to fake S3, so they don't need AWS credentials. They cover creating the bucket, the generated bucket name, and `movefile` copying objects to the new prefix and deleting the originals. For the tests I moved the copy/delete loop in `movefile` into `move_objects()` and the bucket name in `S3` into `bucket_name_for()`. Running either script from the command line behaves the same as before.
+The tests use [moto](https://github.com/getmoto/moto) to fake S3, so they don't need AWS credentials. They cover creating the bucket, the generated bucket name, and `movefile` copying objects to the new prefix and deleting the originals. For `movefile` they also cover command-line arguments, environment variables, invalid input and dry runs.
 
 ## TODO
 
 - Take the bucket name and region for `S3` from the command line instead of hardcoding them.
-- Make `movefile` read its settings from arguments or environment variables, and add a dry-run flag before it deletes anything.
