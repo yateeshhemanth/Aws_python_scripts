@@ -4,6 +4,7 @@ awsAccessKeyId = ""
 awsSecretAccessKey = ""
 bucketName = ""
 directoryName = ""
+destinationDirectory = ""
 s3 = boto3.resource(
     "s3", aws_access_key_id=awsAccessKeyId, aws_secret_access_key=awsSecretAccessKey
 )
