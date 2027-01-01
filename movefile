@@ -1,33 +1,142 @@
+import argparse
+import ipaddress
+import os
+import re
+import sys
+
 import boto3
-
-awsAccessKeyId = ""
-awsSecretAccessKey = ""
-bucketName = ""
-directoryName = ""
-destinationDirectory = ""
-s3 = boto3.resource(
-    "s3", aws_access_key_id=awsAccessKeyId, aws_secret_access_key=awsSecretAccessKey
-)
-myBucket = s3.Bucket(bucketName)
+from botocore.exceptions import BotoCoreError, ClientError
 
 
-def move_objects(bucket, source_prefix, destination_prefix):
+def move_objects(bucket, source_prefix, destination_prefix, dry_run=False):
     """Copy every object under source_prefix to destination_prefix, then delete the original."""
+    plan = []
+    targets = set()
+    existing = {
+        obj.key
+        for obj in bucket.objects.filter(Prefix=f"{destination_prefix}/")
+    }
+
+    # Check everything before deleting anything. The destination is flat, so
+    # inbox/a.txt and inbox/sub/a.txt would otherwise overwrite each other.
     for objectSummary in bucket.objects.filter(Prefix=source_prefix):
         s3FilePath = objectSummary.key
         sourceFilename = (s3FilePath).split("/")[-1]
-        copySource = {"Bucket": bucket.name, "Key": s3FilePath}
+        if not sourceFilename:
+            # S3 console creates empty objects ending in / for folders
+            if objectSummary.size == 0:
+                continue
+            raise ValueError(f"can't move object with no filename: {s3FilePath}")
         targetFilename = f"{destination_prefix}/{sourceFilename}"
+        if len(targetFilename.encode("utf-8")) > 1024:
+            raise ValueError(f"destination key is too long: {targetFilename}")
+        if targetFilename in existing or targetFilename in targets:
+            raise ValueError(
+                f"refusing to overwrite or duplicate {targetFilename} (from {s3FilePath})"
+            )
+        targets.add(targetFilename)
+        plan.append((s3FilePath, targetFilename))
+
+    for s3FilePath, targetFilename in plan:
+        if dry_run:
+            print(f"would move {s3FilePath} -> {targetFilename}")
+            continue
+        copySource = {"Bucket": bucket.name, "Key": s3FilePath}
         bucket.meta.client.copy(copySource, bucket.name, targetFilename)
         bucket.Object(s3FilePath).delete()
 
+    return len(plan)
 
-def moveFile():
+
+def valid_bucket(name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", name):
+        return False
+    if ".." in name:
+        return False
     try:
-        move_objects(myBucket, directoryName, destinationDirectory)
-    except Exception as err:
-        print(err)
+        ipaddress.IPv4Address(name)
+    except ValueError:
+        return True
+    return False
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Move objects to another directory in the same S3 bucket. "
+        "The original objects are deleted after copying."
+    )
+    parser.add_argument("--bucket", help="bucket name (env: S3_BUCKET)")
+    parser.add_argument(
+        "--source-prefix", help="prefix to move objects from (env: S3_SOURCE_PREFIX)"
+    )
+    parser.add_argument(
+        "--destination", help="directory to move objects to (env: S3_DESTINATION_DIR)"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show what would move without changing anything",
+    )
+    args = parser.parse_args(argv)
+
+    settings = (
+        ("bucket", "S3_BUCKET"),
+        ("source_prefix", "S3_SOURCE_PREFIX"),
+        ("destination", "S3_DESTINATION_DIR"),
+    )
+    errors = []
+    for name, env in settings:
+        value = getattr(args, name)
+        if value is None:
+            value = os.environ.get(env)
+        option = "--" + name.replace("_", "-")
+        if value is None or not value.strip():
+            errors.append(f"missing {option} (or set {env})")
+        elif value != value.strip():
+            errors.append(f"{option} can't start or end with whitespace")
+        elif any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            errors.append(f"{option} can't contain control characters")
+        elif len(value.encode("utf-8")) > 1024:
+            errors.append(f"{option} is too long (maximum 1024 bytes)")
+        setattr(args, name, value)
+
+    if errors:
+        parser.error("; ".join(errors))
+
+    if not valid_bucket(args.bucket):
+        parser.error(
+            "invalid bucket name: use 3-63 lowercase letters, numbers, dots or hyphens, "
+            "start and end with a letter or number, and don't use an IP address"
+        )
+
+    args.destination = args.destination.rstrip("/")
+    if not args.destination or args.destination.startswith("/"):
+        parser.error("--destination must be a directory name without a leading slash")
+
+    destination_prefix = args.destination + "/"
+    if destination_prefix.startswith(args.source_prefix) or args.source_prefix.startswith(
+        destination_prefix
+    ):
+        parser.error("source prefix and destination overlap; choose separate directories")
+
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        bucket = boto3.resource("s3").Bucket(args.bucket)
+        count = move_objects(bucket, args.source_prefix, args.destination, args.dry_run)
+    except (BotoCoreError, ClientError, ValueError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    if args.dry_run:
+        print(f"{count} object(s) would be moved")
+    else:
+        print(f"moved {count} object(s) in {args.bucket}")
+    return 0
 
 
 if __name__ == "__main__":
-    moveFile()
+    sys.exit(main())
