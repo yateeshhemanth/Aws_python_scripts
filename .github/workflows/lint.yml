@@ -1,0 +1,25 @@
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install ruff
+
+      # the scripts have no .py extension, so pass them by name
+      - name: Check for errors
+        run: ruff check --isolated --select F,E9 S3 movefile
+
+      - name: Byte-compile
+        run: python -m py_compile S3 movefile
